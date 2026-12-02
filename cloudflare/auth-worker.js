@@ -340,6 +340,16 @@ async function handleApi(url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/Trading' || url.pathname.startsWith('/Trading/')) {
+      const next = new URL(request.url);
+      let path = url.pathname.replace(/^\/Trading/, '') || '/';
+      if (path === '/') path = '/index.html';
+      next.pathname = path;
+      return new Response(null, {
+        status: 302,
+        headers: { Location: next.toString(), 'Cache-Control': 'no-store' },
+      });
+    }
     const secret = env.TRADING_PASSWORD;
 
     // Public market APIs — always available (no cookie). Fixes OFFLINE when session missing.
