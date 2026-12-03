@@ -43,7 +43,7 @@
   function write() {
     try {
       localStorage.setItem(KEY, JSON.stringify({
-        on: state.on, step: 2000, upTarget: state.upTarget, downTarget: state.downTarget, anchor: state.anchor,
+        on: state.on, step: state.step > 0 ? state.step : 2000, upTarget: state.upTarget, downTarget: state.downTarget, anchor: state.anchor,
         lastDir: state.lastDir, lastMove: state.lastMove, lastAlertAt: state.lastAlertAt
       }));
     } catch (e) {}
@@ -63,8 +63,9 @@
     });
   }
   function defaults() {
+    var step = state.step > 0 ? state.step : 2000;
     var base = state.anchor > 0 ? state.anchor : state.price;
-    return { up: base > 0 ? base + 2000 : 0, down: base > 0 ? Math.max(0, base - 2000) : 0 };
+    return { up: base > 0 ? base + step : 0, down: base > 0 ? Math.max(0, base - step) : 0, step: step };
   }
   function shownLevel(custom, fallback) {
     return custom > 0 ? custom : fallback;
@@ -73,7 +74,7 @@
     var root = $("btc-board");
     if (!root) return;
     var focus = document.activeElement;
-    if (focus && (focus.id === "btc-up" || focus.id === "btc-down")) return;
+    if (focus && (focus.id === "btc-up" || focus.id === "btc-down" || focus.id === "btc-step")) return;
     var on = state.on !== false;
     var def = defaults();
     var up = shownLevel(state.upTarget, def.up);
@@ -83,8 +84,8 @@
     root.innerHTML =
       '<div style="font-size:40px;font-weight:900;letter-spacing:-.04em">' + usd(state.price) + "</div>" +
       '<div style="margin-top:4px;color:#8b93a7;font-size:13px">' + (state.error ? esc(state.error) : "Watched on the server every 2 minutes, even if this phone is asleep or on silent. Each step goes to Telegram.") + "</div>" +
-      '<div style="margin-top:16px;display:flex;align-items:center;justify-content:space-between;gap:8px"><b>Every 2000 points</b>' +
-      '<input type="text" readonly value="2000" aria-label="Fixed points" style="width:72px;color-scheme:dark;background:#0e131a;color:#8b93a7;border:1px solid #3d4a5c;border-radius:10px;padding:8px 8px;font-weight:800;font-size:16px;text-align:center"></div>' +
+      '<div style="margin-top:16px;display:flex;align-items:center;justify-content:space-between;gap:8px"><b>Every ' + def.step + ' points</b>' +
+      '<input id="btc-step" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" value="' + def.step + '" aria-label="Points" style="width:88px;color-scheme:dark;background:#0e131a;color:#f4f7fb;border:1px solid #3d4a5c;border-radius:10px;padding:8px 8px;font-weight:800;font-size:16px;text-align:center"></div>' +
       '<div style="display:flex;gap:8px;margin-top:14px">' +
       '<label style="flex:1;padding:12px;border-radius:14px;background:#102018"><div style="color:#8b93a7;font-size:11px;font-weight:800">UP</div><input id="btc-up" inputmode="decimal" value="' + (up > 0 ? Math.round(up) : "") + '" aria-label="Up price" style="' + box + ';color:#3dbe7a"></label>' +
       '<label style="flex:1;padding:12px;border-radius:14px;background:#2a1518"><div style="color:#8b93a7;font-size:11px;font-weight:800">DOWN</div><input id="btc-down" inputmode="decimal" value="' + (down > 0 ? Math.round(down) : "") + '" aria-label="Down price" style="' + box + ';color:#ff8a7a"></label></div>' +
@@ -105,6 +106,22 @@
     }
     take($("btc-up"), "upTarget", def.up);
     take($("btc-down"), "downTarget", def.down);
+    var stepBox = $("btc-step");
+    if (stepBox) {
+      stepBox.addEventListener("focus", function () {
+        setTimeout(function () { stepBox.scrollIntoView({ block: "center" }); }, 250);
+      });
+      stepBox.addEventListener("change", function () {
+        var n = Math.round(Number(String(stepBox.value || "").replace(/[, ]/g, "")));
+        if (!isFinite(n) || n < 1) n = state.step || 2000;
+        state.step = n;
+        state.upTarget = 0;
+        state.downTarget = 0;
+        write();
+        paint();
+        pushSettings();
+      });
+    }
     var btn = $("btc-toggle");
     if (btn) btn.addEventListener("click", function () {
       state.on = !(state.on !== false);
@@ -121,7 +138,7 @@
     }
     if (view.price) state.price = view.price;
     if (view.anchor) state.anchor = view.anchor;
-    if (view.step) state.step = 2000;
+    if (view.step) state.step = Math.round(Number(view.step)) || state.step || 2000;
     state.upTarget = Number(view.upTarget) || 0;
     state.downTarget = Number(view.downTarget) || 0;
     if (typeof view.on === "boolean") state.on = view.on;
@@ -135,7 +152,7 @@
     fetch(API, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ step: 2000, on: state.on !== false, up: state.upTarget || 0, down: state.downTarget || 0 })
+      body: JSON.stringify({ step: state.step > 0 ? state.step : 2000, on: state.on !== false, up: state.upTarget || 0, down: state.downTarget || 0 })
     }).then(function (r) { return r.json(); }).then(function (view) {
       apply(view);
       if (open) paint();
