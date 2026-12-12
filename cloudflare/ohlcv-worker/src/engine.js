@@ -5374,8 +5374,11 @@ export class Engine {
       if (!quote || !net || !quote.pair) continue;
       const url = 'https://api.geckoterminal.com/api/v2/networks/' + net + '/pools/' + encodeURIComponent(quote.pair) + '/ohlcv/hour?aggregate=1&limit=3&currency=usd';
       try {
-        const r = await fetch(url, { headers: { accept: 'application/json' } });
-        if (r.status === 429) break;
+        let r = await fetch(url, { headers: { accept: 'application/json' } });
+        if (r.status === 429) {
+          await new Promise((wait) => setTimeout(wait, 700));
+          r = await fetch(url, { headers: { accept: 'application/json' } });
+        }
         if (!r.ok) continue;
         const body = await r.json();
         const list = (((body || {}).data || {}).attributes || {}).ohlcv_list || [];
