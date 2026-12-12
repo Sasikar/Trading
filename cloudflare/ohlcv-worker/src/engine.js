@@ -5357,11 +5357,40 @@ export class Engine {
           const id = chain + ':' + mint;
           const liq = Number(pair.liquidity && pair.liquidity.usd) || 0;
           const prev = out[id];
-          if (!prev || liq >= prev.liq) out[id] = { price: px, liq, symbol: pair.baseToken.symbol || '' };
+          if (!prev || liq >= prev.liq) out[id] = { price: px, liq, symbol: pair.baseToken.symbol || '', pair: pair.pairAddress || '' };
         });
       }
     }
     return out;
+  }
+  async memeExtremes(quotes) {
+    const nets = { solana: 'solana', ethereum: 'eth' };
+    const ids = Object.keys(quotes || {});
+    const start = ids.length ? Math.floor(Date.now() / 120000) % ids.length : 0;
+    const order = ids.slice(start).concat(ids.slice(0, start));
+    for (const id of order) {
+      const quote = quotes[id];
+      const net = nets[String(id).split(':')[0]];
+      if (!quote || !net || !quote.pair) continue;
+      const url = 'https://api.geckoterminal.com/api/v2/networks/' + net + '/pools/' + encodeURIComponent(quote.pair) + '/ohlcv/minute?aggregate=1&limit=15&currency=usd';
+      try {
+        const r = await fetch(url, { headers: { accept: 'application/json' } });
+        if (r.status === 429) break;
+        if (!r.ok) continue;
+        const body = await r.json();
+        const list = (((body || {}).data || {}).attributes || {}).ohlcv_list || [];
+        let high = quote.price;
+        let low = quote.price;
+        list.forEach((row) => {
+          const h = Number(row && row[2]);
+          const l = Number(row && row[3]);
+          if (h > high) high = h;
+          if (l > 0 && l < low) low = l;
+        });
+        quote.high = high;
+        quote.low = low;
+      } catch (e) {}
+    }
   }
   async checkMemeWatch(patch) {
     if (this._memeWatchRun) {
@@ -5468,6 +5497,7 @@ export class Engine {
     }
     const mints = Object.keys(state.coins);
     const quotes = mints.length ? await this.memeWatchPrices(state.coins) : {};
+    try { await this.memeExtremes(quotes); } catch (e) {}
     const token = this.telegramToken();
     const chat = this.telegramChatId();
     for (const mint of mints) {
@@ -5476,6 +5506,8 @@ export class Engine {
       if (!quote) continue;
       if (quote.symbol) coin.symbol = String(quote.symbol).slice(0, 24);
       coin.price = quote.price;
+      const markUp = Math.max(quote.price, Number(quote.high) || 0);
+      const markDown = Math.min(quote.price, Number(quote.low) > 0 ? Number(quote.low) : quote.price);
       if (!(coin.anchor > 0)) {
         coin.anchor = quote.price;
         continue;
@@ -5494,21 +5526,21 @@ export class Engine {
         this.saveMemeWatch(state);
       };
       try {
-        if (coin.upPx > 0 && quote.price >= coin.upPx) {
+        if (coin.upPx > 0 && markUp >= coin.upPx) {
           const level = coin.upPx;
           coin.upPx = 0;
           await send('up', level);
-        } else if (coin.downPx > 0 && quote.price <= coin.downPx) {
+        } else if (coin.downPx > 0 && markDown <= coin.downPx) {
           const level = coin.downPx;
           coin.downPx = 0;
           await send('down', level);
-        } else if (!(coin.downPx > 0) && downF > 0 && quote.price <= coin.anchor * downF) {
-          while (quote.price <= coin.anchor * downF && guard < 8) {
+        } else if (!(coin.downPx > 0) && downF > 0 && markDown <= coin.anchor * downF) {
+          while (markDown <= coin.anchor * downF && guard < 8) {
             await send('down', coin.anchor * downF);
             guard += 1;
           }
-        } else if (!(coin.upPx > 0) && quote.price >= coin.anchor * upF) {
-          while (quote.price >= coin.anchor * upF && guard < 8) {
+        } else if (!(coin.upPx > 0) && markUp >= coin.anchor * upF) {
+          while (markUp >= coin.anchor * upF && guard < 8) {
             await send('up', coin.anchor * upF);
             guard += 1;
           }
