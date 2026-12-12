@@ -5347,8 +5347,11 @@ export class Engine {
           if (r.ok) {
             const body = await r.json();
             rows = Array.isArray(body) ? body : [];
-          }
-        } catch (e) {}
+            if (!rows.length) this._dexNote = (this._dexNote || '') + chain + ':empty ';
+          } else this._dexNote = (this._dexNote || '') + chain + ':' + r.status + ' ';
+        } catch (e) {
+          this._dexNote = (this._dexNote || '') + chain + ':' + String(e && e.message ? e.message : e).slice(0, 40) + ' ';
+        }
         rows.forEach((pair) => {
           const raw = pair && pair.baseToken && pair.baseToken.address;
           const px = Number(pair && pair.priceUsd);
@@ -5510,6 +5513,7 @@ export class Engine {
       });
     }
     const mints = Object.keys(state.coins);
+    this._dexNote = '';
     const quotes = mints.length ? await this.memeWatchPrices(state.coins) : {};
     this._alertErr = '';
     try { await this.memeExtremes(quotes); } catch (e) { this._wickErr = String(e && e.message ? e.message : e).slice(0, 60); }
@@ -5593,6 +5597,7 @@ export class Engine {
       pct: state.pct || 10,
       wicks: this._wickHits || 0,
       wickSeen: this._wickSeen || '',
+      dex: this._dexNote || '',
       wickErr: this._wickErr || '',
       alertErr: this._alertErr || '',
       coins: mints.map((key) => {
