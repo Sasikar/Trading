@@ -5347,11 +5347,8 @@ export class Engine {
           if (r.ok) {
             const body = await r.json();
             rows = Array.isArray(body) ? body : [];
-            if (!rows.length) this._dexNote = (this._dexNote || '') + chain + ':empty ';
-          } else this._dexNote = (this._dexNote || '') + chain + ':' + r.status + ' ';
-        } catch (e) {
-          this._dexNote = (this._dexNote || '') + chain + ':' + String(e && e.message ? e.message : e).slice(0, 40) + ' ';
-        }
+          }
+        } catch (e) {}
         rows.forEach((pair) => {
           const raw = pair && pair.baseToken && pair.baseToken.address;
           const px = Number(pair && pair.priceUsd);
@@ -5369,9 +5366,8 @@ export class Engine {
   async memeExtremes(quotes) {
     const keys = Object.keys(quotes || {});
     const ids = keys.filter((id) => id.indexOf('solana:') === 0);
-    this._wickSeen = String(keys.length) + (keys[0] ? ' ' + keys[0].slice(0, 24) : '');
     this._wickHits = 0;
-    this._wickErr = ids.length ? '' : 'no-sol';
+    this._wickErr = '';
     if (!ids.length) return;
     const to = Date.now();
     let next = 0;
@@ -5513,7 +5509,6 @@ export class Engine {
       });
     }
     const mints = Object.keys(state.coins);
-    this._dexNote = '';
     const quotes = mints.length ? await this.memeWatchPrices(state.coins) : {};
     this._alertErr = '';
     try { await this.memeExtremes(quotes); } catch (e) { this._wickErr = String(e && e.message ? e.message : e).slice(0, 60); }
@@ -5585,7 +5580,10 @@ export class Engine {
             }
           }
         }
-        if (bars) coin.armedAt = seq[seq.length - 1].t;
+        if (bars) {
+          const closed = Math.floor(Date.now() / 1000) - 90;
+          if (closed > (Number(coin.armedAt) || 0)) coin.armedAt = closed;
+        }
       } catch (e) {
         this._alertErr = String(e && e.message ? e.message : e).slice(0, 80);
       }
@@ -5595,11 +5593,6 @@ export class Engine {
       ok: true,
       on: state.on,
       pct: state.pct || 10,
-      wicks: this._wickHits || 0,
-      wickSeen: this._wickSeen || '',
-      dex: this._dexNote || '',
-      wickErr: this._wickErr || '',
-      alertErr: this._alertErr || '',
       coins: mints.map((key) => {
         const row = state.coins[key] || {};
         const cut = String(key).indexOf(':');
