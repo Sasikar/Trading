@@ -5366,32 +5366,45 @@ export class Engine {
   async memeExtremes(quotes) {
     const ids = Object.keys(quotes || {}).filter((id) => id.indexOf('solana:') === 0);
     if (!ids.length) return;
-    this._extremeCursor = (this._extremeCursor || 0) % ids.length;
-    const order = ids.slice(this._extremeCursor).concat(ids.slice(0, this._extremeCursor)).slice(0, 2);
-    this._extremeCursor += 2;
+    this._wickErr = '';
+    this._wickHits = 0;
     const to = Date.now();
-    for (const id of order) {
-      const quote = quotes[id];
-      const mint = id.slice(id.indexOf(':') + 1);
-      if (!quote || !mint) continue;
-      const url = 'https://datapi.jup.ag/v2/charts/' + mint + '?interval=1_MINUTE&to=' + to + '&candles=120';
-      try {
-        const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'trading-ohlcv' } });
-        if (!r.ok) continue;
-        const body = await r.json();
-        const list = (body && body.candles) || [];
-        let high = quote.price;
-        let low = quote.price;
-        list.forEach((row) => {
-          const h = Number(row && row.high);
-          const l = Number(row && row.low);
-          if (h > high) high = h;
-          if (l > 0 && l < low) low = l;
-        });
-        quote.high = high;
-        quote.low = low;
-      } catch (e) {}
-    }
+    let next = 0;
+    const run = async () => {
+      while (next < ids.length) {
+        const id = ids[next++];
+        const quote = quotes[id];
+        const mint = id.slice(id.indexOf(':') + 1);
+        if (!quote || !mint) continue;
+        const url = 'https://datapi.jup.ag/v2/charts/' + mint + '?interval=1_MINUTE&to=' + to + '&candles=240';
+        try {
+          const r = await fetch(url, {
+            headers: { accept: 'application/json', 'user-agent': 'trading-ohlcv' },
+            signal: AbortSignal.timeout(8000)
+          });
+          if (!r.ok) { this._wickErr = this._wickErr || String(r.status); continue; }
+          const body = await r.json();
+          const list = (body && body.candles) || [];
+          if (!list.length) { this._wickErr = this._wickErr || 'empty'; continue; }
+          const bars = [];
+          list.forEach((row) => {
+            let t = Number(row && row.time) || 0;
+            if (t > 1e12) t = Math.floor(t / 1000);
+            const h = Number(row && row.high);
+            const l = Number(row && row.low);
+            if (!(t > 0) || !(h > 0)) return;
+            bars.push({ t, h, l: l > 0 ? l : h });
+          });
+          if (!bars.length) { this._wickErr = this._wickErr || 'empty'; continue; }
+          quote.bars = bars;
+          this._wickHits += 1;
+        } catch (e) {
+          this._wickErr = this._wickErr || String(e && e.message ? e.message : e).slice(0, 60);
+        }
+      }
+    };
+    const width = Math.min(4, ids.length);
+    await Promise.all(Array.from({ length: width }, () => run()));
   }
   async checkMemeWatch(patch) {
     if (this._memeWatchRun) {
@@ -5479,7 +5492,8 @@ export class Engine {
           upPx: row.upPx == null ? (Number(prev.upPx) || 0) : (Number(row.upPx) > 0 ? Number(row.upPx) : 0),
           downPx: row.downPx == null ? (Number(prev.downPx) || 0) : (Number(row.downPx) > 0 ? Number(row.downPx) : 0),
           on: alertOn,
-          anchor: alertOn !== wasOn ? 0 : (Number(prev.anchor) > 0 ? Number(prev.anchor) : (phone > 0 ? phone : 0))
+          anchor: alertOn !== wasOn ? 0 : (Number(prev.anchor) > 0 ? Number(prev.anchor) : (phone > 0 ? phone : 0)),
+          armedAt: alertOn !== wasOn ? 0 : (Number(prev.armedAt) || 0)
         };
       });
       const keys = Object.keys(next);
@@ -5498,7 +5512,8 @@ export class Engine {
     }
     const mints = Object.keys(state.coins);
     const quotes = mints.length ? await this.memeWatchPrices(state.coins) : {};
-    try { await this.memeExtremes(quotes); } catch (e) {}
+    this._alertErr = '';
+    try { await this.memeExtremes(quotes); } catch (e) { this._wickErr = String(e && e.message ? e.message : e).slice(0, 60); }
     const token = this.telegramToken();
     const chat = this.telegramChatId();
     for (const mint of mints) {
@@ -5507,52 +5522,73 @@ export class Engine {
       if (!quote) continue;
       if (quote.symbol) coin.symbol = String(quote.symbol).slice(0, 24);
       coin.price = quote.price;
-      const markUp = Math.max(quote.price, Number(quote.high) || 0);
-      const markDown = Math.min(quote.price, Number(quote.low) > 0 ? Number(quote.low) : quote.price);
       if (!(coin.anchor > 0)) {
         coin.anchor = quote.price;
+        coin.armedAt = Math.floor(Date.now() / 1000);
         continue;
       }
       if (state.on === false || coin.on === false) continue;
       const pct = coin.base || coin.pct || 10;
       const upF = 1 + pct / 100;
       const downF = 1 - pct / 100;
-      let guard = 0;
-      const send = async (dir, level) => {
+      const bars = Array.isArray(quote.bars) ? quote.bars : null;
+      const seq = bars ? bars.slice() : [];
+      seq.push({ t: Math.floor(Date.now() / 1000), h: quote.price, l: quote.price });
+      seq.sort((a, b) => a.t - b.t);
+      let armedAt = Number(coin.armedAt) || 0;
+      const send = async (dir, level, at) => {
         if (token && chat) {
           const text = (dir === 'down' ? '🔴 ' : '🟢 ') + String(coin.symbol || 'COIN').toUpperCase() + (dir === 'down' ? ' DOWN ↓ ' : ' UP ↑ ') + this.memeAlertPx(level);
           await sendTelegram(token, chat, text);
         }
         coin.anchor = level;
+        coin.armedAt = at || armedAt;
         this.saveMemeWatch(state);
       };
       try {
-        if (coin.upPx > 0 && markUp >= coin.upPx) {
-          const level = coin.upPx;
-          coin.upPx = 0;
-          await send('up', level);
-        } else if (coin.downPx > 0 && markDown <= coin.downPx) {
-          const level = coin.downPx;
-          coin.downPx = 0;
-          await send('down', level);
-        } else if (!(coin.downPx > 0) && downF > 0 && markDown <= coin.anchor * downF) {
-          while (markDown <= coin.anchor * downF && guard < 8) {
-            await send('down', coin.anchor * downF);
-            guard += 1;
-          }
-        } else if (!(coin.upPx > 0) && markUp >= coin.anchor * upF) {
-          while (markUp >= coin.anchor * upF && guard < 8) {
-            await send('up', coin.anchor * upF);
-            guard += 1;
+        for (let i = 0; i < seq.length; i++) {
+          const bar = seq[i];
+          if (!(bar.t > armedAt)) continue;
+          const markUp = Number(bar.h) > 0 ? Number(bar.h) : quote.price;
+          const markDown = Number(bar.l) > 0 ? Number(bar.l) : quote.price;
+          let guard = 0;
+          if (coin.upPx > 0 && markUp >= coin.upPx) {
+            const level = coin.upPx;
+            coin.upPx = 0;
+            await send('up', level, bar.t);
+            armedAt = bar.t;
+          } else if (coin.downPx > 0 && markDown <= coin.downPx) {
+            const level = coin.downPx;
+            coin.downPx = 0;
+            await send('down', level, bar.t);
+            armedAt = bar.t;
+          } else if (!(coin.downPx > 0) && downF > 0 && markDown <= coin.anchor * downF) {
+            while (markDown <= coin.anchor * downF && guard < 8) {
+              await send('down', coin.anchor * downF, bar.t);
+              armedAt = bar.t;
+              guard += 1;
+            }
+          } else if (!(coin.upPx > 0) && markUp >= coin.anchor * upF) {
+            while (markUp >= coin.anchor * upF && guard < 8) {
+              await send('up', coin.anchor * upF, bar.t);
+              armedAt = bar.t;
+              guard += 1;
+            }
           }
         }
-      } catch (e) {}
+        if (bars) coin.armedAt = seq[seq.length - 1].t;
+      } catch (e) {
+        this._alertErr = String(e && e.message ? e.message : e).slice(0, 80);
+      }
     }
     this.saveMemeWatch(state);
     return {
       ok: true,
       on: state.on,
       pct: state.pct || 10,
+      wicks: this._wickHits || 0,
+      wickErr: this._wickErr || '',
+      alertErr: this._alertErr || '',
       coins: mints.map((key) => {
         const row = state.coins[key] || {};
         const cut = String(key).indexOf(':');
