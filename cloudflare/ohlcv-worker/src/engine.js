@@ -5368,19 +5368,16 @@ export class Engine {
     const ids = Object.keys(quotes || {});
     this._extremeN = 0;
     this._extremeErr = '';
-    const start = ids.length ? Math.floor(Date.now() / 120000) % ids.length : 0;
-    const order = ids.slice(start).concat(ids.slice(0, start));
+    this._extremeCursor = (this._extremeCursor || 0) % Math.max(ids.length, 1);
+    const order = ids.slice(this._extremeCursor).concat(ids.slice(0, this._extremeCursor)).slice(0, 3);
+    this._extremeCursor += 3;
     for (const id of order) {
       const quote = quotes[id];
       const net = nets[String(id).split(':')[0]];
       if (!quote || !net || !quote.pair) { this._extremeErr = this._extremeErr || 'no-pair'; continue; }
       const url = 'https://api.geckoterminal.com/api/v2/networks/' + net + '/pools/' + encodeURIComponent(quote.pair) + '/ohlcv/hour?aggregate=1&limit=3&currency=usd';
       try {
-        let r = await fetch(url, { headers: { accept: 'application/json;version=20230203', 'user-agent': 'trading-ohlcv' } });
-        if (r.status === 429) {
-          await new Promise((wait) => setTimeout(wait, 700));
-          r = await fetch(url, { headers: { accept: 'application/json;version=20230203', 'user-agent': 'trading-ohlcv' } });
-        }
+        const r = await fetch(url, { headers: { accept: 'application/json;version=20230203', 'user-agent': 'trading-ohlcv' } });
         if (!r.ok) { this._extremeErr = String(r.status); continue; }
         const body = await r.json();
         const list = (((body || {}).data || {}).attributes || {}).ohlcv_list || [];
