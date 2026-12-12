@@ -5372,7 +5372,7 @@ export class Engine {
       const quote = quotes[id];
       const net = nets[String(id).split(':')[0]];
       if (!quote || !net || !quote.pair) continue;
-      const url = 'https://api.geckoterminal.com/api/v2/networks/' + net + '/pools/' + encodeURIComponent(quote.pair) + '/ohlcv/minute?aggregate=1&limit=15&currency=usd';
+      const url = 'https://api.geckoterminal.com/api/v2/networks/' + net + '/pools/' + encodeURIComponent(quote.pair) + '/ohlcv/hour?aggregate=1&limit=3&currency=usd';
       try {
         const r = await fetch(url, { headers: { accept: 'application/json' } });
         if (r.status === 429) break;
