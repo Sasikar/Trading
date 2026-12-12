@@ -5364,35 +5364,33 @@ export class Engine {
     return out;
   }
   async memeExtremes(quotes) {
-    const nets = { solana: 'solana', ethereum: 'eth' };
-    const ids = Object.keys(quotes || {});
-    this._extremeN = 0;
-    this._extremeErr = '';
-    this._extremeCursor = (this._extremeCursor || 0) % Math.max(ids.length, 1);
-    const order = ids.slice(this._extremeCursor).concat(ids.slice(0, this._extremeCursor)).slice(0, 3);
-    this._extremeCursor += 3;
+    const ids = Object.keys(quotes || {}).filter((id) => id.indexOf('solana:') === 0);
+    if (!ids.length) return;
+    this._extremeCursor = (this._extremeCursor || 0) % ids.length;
+    const order = ids.slice(this._extremeCursor).concat(ids.slice(0, this._extremeCursor)).slice(0, 2);
+    this._extremeCursor += 2;
+    const to = Date.now();
     for (const id of order) {
       const quote = quotes[id];
-      const net = nets[String(id).split(':')[0]];
-      if (!quote || !net || !quote.pair) { this._extremeErr = this._extremeErr || 'no-pair'; continue; }
-      const url = 'https://api.geckoterminal.com/api/v2/networks/' + net + '/pools/' + encodeURIComponent(quote.pair) + '/ohlcv/hour?aggregate=1&limit=3&currency=usd';
+      const mint = id.slice(id.indexOf(':') + 1);
+      if (!quote || !mint) continue;
+      const url = 'https://datapi.jup.ag/v2/charts/' + mint + '?interval=1_MINUTE&to=' + to + '&candles=120';
       try {
-        const r = await fetch(url, { headers: { accept: 'application/json;version=20230203', 'user-agent': 'trading-ohlcv' } });
-        if (!r.ok) { this._extremeErr = String(r.status); continue; }
+        const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'trading-ohlcv' } });
+        if (!r.ok) continue;
         const body = await r.json();
-        const list = (((body || {}).data || {}).attributes || {}).ohlcv_list || [];
+        const list = (body && body.candles) || [];
         let high = quote.price;
         let low = quote.price;
         list.forEach((row) => {
-          const h = Number(row && row[2]);
-          const l = Number(row && row[3]);
+          const h = Number(row && row.high);
+          const l = Number(row && row.low);
           if (h > high) high = h;
           if (l > 0 && l < low) low = l;
         });
         quote.high = high;
         quote.low = low;
-        this._extremeN += 1;
-      } catch (e) { this._extremeErr = String(e && e.message ? e.message : e).slice(0, 80); }
+      } catch (e) {}
     }
   }
   async checkMemeWatch(patch) {
@@ -5555,8 +5553,6 @@ export class Engine {
       ok: true,
       on: state.on,
       pct: state.pct || 10,
-      extremes: this._extremeN || 0,
-      extremeErr: this._extremeErr || '',
       coins: mints.map((key) => {
         const row = state.coins[key] || {};
         const cut = String(key).indexOf(':');
