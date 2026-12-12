@@ -5366,20 +5366,22 @@ export class Engine {
   async memeExtremes(quotes) {
     const nets = { solana: 'solana', ethereum: 'eth' };
     const ids = Object.keys(quotes || {});
+    this._extremeN = 0;
+    this._extremeErr = '';
     const start = ids.length ? Math.floor(Date.now() / 120000) % ids.length : 0;
     const order = ids.slice(start).concat(ids.slice(0, start));
     for (const id of order) {
       const quote = quotes[id];
       const net = nets[String(id).split(':')[0]];
-      if (!quote || !net || !quote.pair) continue;
+      if (!quote || !net || !quote.pair) { this._extremeErr = this._extremeErr || 'no-pair'; continue; }
       const url = 'https://api.geckoterminal.com/api/v2/networks/' + net + '/pools/' + encodeURIComponent(quote.pair) + '/ohlcv/hour?aggregate=1&limit=3&currency=usd';
       try {
-        let r = await fetch(url, { headers: { accept: 'application/json' } });
+        let r = await fetch(url, { headers: { accept: 'application/json;version=20230203', 'user-agent': 'trading-ohlcv' } });
         if (r.status === 429) {
           await new Promise((wait) => setTimeout(wait, 700));
-          r = await fetch(url, { headers: { accept: 'application/json' } });
+          r = await fetch(url, { headers: { accept: 'application/json;version=20230203', 'user-agent': 'trading-ohlcv' } });
         }
-        if (!r.ok) continue;
+        if (!r.ok) { this._extremeErr = String(r.status); continue; }
         const body = await r.json();
         const list = (((body || {}).data || {}).attributes || {}).ohlcv_list || [];
         let high = quote.price;
@@ -5392,7 +5394,8 @@ export class Engine {
         });
         quote.high = high;
         quote.low = low;
-      } catch (e) {}
+        this._extremeN += 1;
+      } catch (e) { this._extremeErr = String(e && e.message ? e.message : e).slice(0, 80); }
     }
   }
   async checkMemeWatch(patch) {
@@ -5555,6 +5558,8 @@ export class Engine {
       ok: true,
       on: state.on,
       pct: state.pct || 10,
+      extremes: this._extremeN || 0,
+      extremeErr: this._extremeErr || '',
       coins: mints.map((key) => {
         const row = state.coins[key] || {};
         const cut = String(key).indexOf(':');
