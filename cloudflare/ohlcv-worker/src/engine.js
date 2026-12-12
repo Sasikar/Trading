@@ -5364,10 +5364,12 @@ export class Engine {
     return out;
   }
   async memeExtremes(quotes) {
-    const ids = Object.keys(quotes || {}).filter((id) => id.indexOf('solana:') === 0);
-    if (!ids.length) return;
-    this._wickErr = '';
+    const keys = Object.keys(quotes || {});
+    const ids = keys.filter((id) => id.indexOf('solana:') === 0);
+    this._wickSeen = String(keys.length) + (keys[0] ? ' ' + keys[0].slice(0, 24) : '');
     this._wickHits = 0;
+    this._wickErr = ids.length ? '' : 'no-sol';
+    if (!ids.length) return;
     const to = Date.now();
     let next = 0;
     const run = async () => {
@@ -5375,13 +5377,10 @@ export class Engine {
         const id = ids[next++];
         const quote = quotes[id];
         const mint = id.slice(id.indexOf(':') + 1);
-        if (!quote || !mint) continue;
+        if (!quote || !mint) { this._wickErr = this._wickErr || 'bad-id'; continue; }
         const url = 'https://datapi.jup.ag/v2/charts/' + mint + '?interval=1_MINUTE&to=' + to + '&candles=240';
         try {
-          const r = await fetch(url, {
-            headers: { accept: 'application/json', 'user-agent': 'trading-ohlcv' },
-            signal: AbortSignal.timeout(8000)
-          });
+          const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'trading-ohlcv' } });
           if (!r.ok) { this._wickErr = this._wickErr || String(r.status); continue; }
           const body = await r.json();
           const list = (body && body.candles) || [];
@@ -5536,6 +5535,12 @@ export class Engine {
       seq.push({ t: Math.floor(Date.now() / 1000), h: quote.price, l: quote.price });
       seq.sort((a, b) => a.t - b.t);
       let armedAt = Number(coin.armedAt) || 0;
+      if (!(armedAt > 0) && bars && bars.length) {
+        let newest = 0;
+        bars.forEach((bar) => { if (bar.t > newest) newest = bar.t; });
+        armedAt = Math.max(0, newest - 60);
+        coin.armedAt = armedAt;
+      }
       const send = async (dir, level, at) => {
         if (token && chat) {
           const text = (dir === 'down' ? '🔴 ' : '🟢 ') + String(coin.symbol || 'COIN').toUpperCase() + (dir === 'down' ? ' DOWN ↓ ' : ' UP ↑ ') + this.memeAlertPx(level);
@@ -5587,6 +5592,7 @@ export class Engine {
       on: state.on,
       pct: state.pct || 10,
       wicks: this._wickHits || 0,
+      wickSeen: this._wickSeen || '',
       wickErr: this._wickErr || '',
       alertErr: this._alertErr || '',
       coins: mints.map((key) => {
