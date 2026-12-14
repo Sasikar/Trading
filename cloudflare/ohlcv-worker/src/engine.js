@@ -5631,16 +5631,22 @@ export class Engine {
     if (h > 23 || min > 59) return fallback;
     return (h < 10 ? '0' : '') + h + ':' + (min < 10 ? '0' : '') + min;
   }
+  lunchPretty(hhmm) {
+    const h = Number(String(hhmm || '00:00').slice(0, 2));
+    const min = String(hhmm || '00:00').slice(3, 5);
+    return (h % 12 || 12) + ':' + min + ' ' + (h >= 12 ? 'PM' : 'AM');
+  }
   lunchState() {
     let saved = {};
     try { saved = JSON.parse(this.store.getMeta('lunch_punch_v1') || '{}') || {}; } catch (e) { saved = {}; }
     const today = this.istParts().key;
+    const old = saved.outBy === '13:30' && saved.inBy === '14:15';
     return {
-      outBy: this.lunchClock(saved.outBy, '13:30'),
-      inBy: this.lunchClock(saved.inBy, '14:15'),
+      outBy: old ? '19:30' : this.lunchClock(saved.outBy, '19:30'),
+      inBy: old ? '10:30' : this.lunchClock(saved.inBy, '10:30'),
       since: /^\d{4}-\d{2}-\d{2}$/.test(saved.since) ? saved.since : today,
       days: saved.days && typeof saved.days === 'object' ? saved.days : {},
-      lastNag: Number(saved.lastNag) || 0
+      lastNag: old ? 0 : (Number(saved.lastNag) || 0)
     };
   }
   saveLunch(state) {
@@ -5671,8 +5677,8 @@ export class Engine {
       if (wd !== 0 && wd !== 6) {
         const row = state.days[key] || {};
         const label = names[wd] + ' ' + d + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1];
-        if (now >= this.lunchWhen(key, state.outBy) && !(row.out > 0)) open.push({ day: key, kind: 'out', label: label + ' · lunch OUT past ' + state.outBy });
-        if (now >= this.lunchWhen(key, state.inBy) && !(row.in > 0)) open.push({ day: key, kind: 'in', label: label + ' · lunch IN past ' + state.inBy });
+        if (now >= this.lunchWhen(key, state.inBy) && !(row.in > 0)) open.push({ day: key, kind: 'in', label: label + ' · punch IN past ' + this.lunchPretty(state.inBy) });
+        if (now >= this.lunchWhen(key, state.outBy) && !(row.out > 0)) open.push({ day: key, kind: 'out', label: label + ' · punch OUT past ' + this.lunchPretty(state.outBy) });
       }
       d += 1;
       if (d > new Date(Date.UTC(y, m, 0)).getUTCDate()) { d = 1; m += 1; if (m > 12) { m = 1; y += 1; } }
@@ -5726,7 +5732,7 @@ export class Engine {
     const now = Date.now();
     const open = this.lunchMisses(state, now);
     const ist = this.istParts(now);
-    const quiet = ist.mins < 8 * 60 || ist.mins >= 21 * 60 + 30;
+    const quiet = ist.mins < 8 * 60 || ist.mins >= 23 * 60 + 30;
     if (open.length && !quiet && now - state.lastNag >= 10 * 60 * 1000) {
       const token = this.telegramToken();
       const chat = this.telegramChatId();
@@ -5734,7 +5740,7 @@ export class Engine {
         const lines = open.slice(0, 8).map((row) => row.label);
         const more = open.length > 8 ? '\n+' + (open.length - 8) + ' more' : '';
         try {
-          await sendTelegram(token, chat, '🟡 LUNCH still open\n' + lines.join('\n') + more + '\nTap Overview to close. Repeats every 10 min.');
+          await sendTelegram(token, chat, '🟡 PUNCH still open\n' + lines.join('\n') + more + '\nTap Overview to close. Repeats every 10 min.');
           state.lastNag = now;
         } catch (e) {}
       }

@@ -85,7 +85,7 @@
   document.head.appendChild(style);
 
   root.innerHTML = [
-    '<h2>Lunch punch</h2>',
+    '<h2>Punch Tracker</h2>',
     '<div class="lp-date" id="lp-date">…</div>',
     '<div class="lp-month">',
     '<button type="button" class="lp-nav" id="lp-prev" aria-label="Previous month">‹</button>',
@@ -94,10 +94,10 @@
     '</div>',
     '<div class="lp-stats" id="lp-stats"></div>',
     '<div class="lp-times">',
-    '<label>Lunch out by<input id="lp-out" type="time" value="13:30"></label>',
-    '<label>Back in by<input id="lp-in" type="time" value="14:15"></label>',
+    '<label>Punch in by<input id="lp-in" type="time" value="10:30"></label>',
+    '<label>Punch out by<input id="lp-out" type="time" value="19:30"></label>',
     '</div>',
-    '<p class="lp-note">Office lunch, weekdays, India time. A missed punch texts Telegram every 10 minutes until you tap it. Quiet after 9:30 PM.</p>',
+    '<p class="lp-note">Weekdays, India time. Punch in by 10:30 AM, punch out by 7:30 PM. After a miss, Telegram every 10 minutes until you tap it. Quiet after 11:30 PM.</p>',
     '<div class="lp-banner" id="lp-banner"><svg class="lp-warn" viewBox="0 0 24 24" aria-hidden="true"><path fill="#e6c878" d="M12 3.2 1.8 21h20.4L12 3.2z"/><path fill="#1a1206" d="M11 10h2v6h-2zm0 7h2v2h-2z"/></svg><span id="lp-banner-text"></span></div>',
     '<div id="lp-days"></div>',
     '<div class="lp-err" id="lp-err"></div>'
@@ -141,9 +141,9 @@
     var inMiss = status(view.today, 'in', view.inBy).cls === 'miss';
     var banner = document.getElementById('lp-banner');
     banner.className = 'lp-banner' + ((outMiss || inMiss) ? ' on' : '');
-    document.getElementById('lp-banner-text').textContent = outMiss
-      ? "You haven't punched OUT for lunch!"
-      : (inMiss ? "You haven't punched IN from lunch!" : '');
+    document.getElementById('lp-banner-text').textContent = (inMiss && outMiss)
+      ? "You haven't punched IN or OUT today!"
+      : (inMiss ? "You haven't punched IN today!" : (outMiss ? "You haven't punched OUT today!" : ''));
     var ordered = days.filter(function (day) { return day.key === view.today; }).concat(days.filter(function (day) { return day.key !== view.today; }));
     document.getElementById('lp-days').innerHTML = ordered.map(function (day) {
       var o = status(day.key, 'out', view.outBy);
@@ -151,8 +151,8 @@
       return '<article class="lp-day' + (day.key === view.today ? ' today' : '') + '">' +
         '<div class="lp-top"><b>' + WD[day.wd] + '</b><span>' + day.d + ' ' + SHORT[day.m - 1] + '</span></div>' +
         '<div class="lp-pair">' +
-        btn('out', day.key, 'Lunch out', o) +
-        btn('in', day.key, 'Lunch in', i) +
+        btn('in', day.key, 'Punch In', i) +
+        btn('out', day.key, 'Punch Out', o) +
         '</div></article>';
     }).join('');
   }
@@ -164,7 +164,7 @@
 
   function apply(next) {
     if (!next || !next.ok) {
-      document.getElementById('lp-err').textContent = 'Lunch punches did not load';
+      document.getElementById('lp-err').textContent = 'Punches did not load';
       return;
     }
     view = next;
@@ -174,7 +174,7 @@
 
   function load() {
     fetch(API, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(apply).catch(function () {
-      document.getElementById('lp-err').textContent = 'Lunch punches did not load';
+      document.getElementById('lp-err').textContent = 'Punches did not load';
     });
   }
 
