@@ -5613,6 +5613,137 @@ export class Engine {
     };
   }
 
+  istParts(ms) {
+    const t = new Date((Number(ms) || Date.now()) + 330 * 60 * 1000);
+    const y = t.getUTCFullYear();
+    const m = t.getUTCMonth() + 1;
+    const d = t.getUTCDate();
+    const hh = t.getUTCHours();
+    const mm = t.getUTCMinutes();
+    const pad = (n) => (n < 10 ? '0' : '') + n;
+    return { y, m, d, hh, mm, key: y + '-' + pad(m) + '-' + pad(d), wd: t.getUTCDay(), mins: hh * 60 + mm };
+  }
+  lunchClock(text, fallback) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(text || '').trim());
+    if (!m) return fallback;
+    let h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h > 23 || min > 59) return fallback;
+    return (h < 10 ? '0' : '') + h + ':' + (min < 10 ? '0' : '') + min;
+  }
+  lunchState() {
+    let saved = {};
+    try { saved = JSON.parse(this.store.getMeta('lunch_punch_v1') || '{}') || {}; } catch (e) { saved = {}; }
+    const today = this.istParts().key;
+    return {
+      outBy: this.lunchClock(saved.outBy, '13:30'),
+      inBy: this.lunchClock(saved.inBy, '14:15'),
+      since: /^\d{4}-\d{2}-\d{2}$/.test(saved.since) ? saved.since : today,
+      days: saved.days && typeof saved.days === 'object' ? saved.days : {},
+      lastNag: Number(saved.lastNag) || 0
+    };
+  }
+  saveLunch(state) {
+    this.store.setMeta('lunch_punch_v1', JSON.stringify({
+      outBy: state.outBy,
+      inBy: state.inBy,
+      since: state.since,
+      days: state.days,
+      lastNag: state.lastNag || 0
+    }));
+  }
+  lunchWhen(day, hhmm) {
+    const p = String(day).split('-');
+    const bits = String(hhmm).split(':');
+    return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), Number(bits[0]), Number(bits[1])) - 330 * 60 * 1000;
+  }
+  lunchMisses(state, now) {
+    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const ist = this.istParts(now);
+    const open = [];
+    let y = Number(state.since.slice(0, 4));
+    let m = Number(state.since.slice(5, 7));
+    let d = Number(state.since.slice(8, 10));
+    for (let n = 0; n < 400; n++) {
+      const key = y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d;
+      if (key > ist.key) break;
+      const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      if (wd !== 0 && wd !== 6) {
+        const row = state.days[key] || {};
+        const label = names[wd] + ' ' + d + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1];
+        if (now >= this.lunchWhen(key, state.outBy) && !(row.out > 0)) open.push({ day: key, kind: 'out', label: label + ' · lunch OUT past ' + state.outBy });
+        if (now >= this.lunchWhen(key, state.inBy) && !(row.in > 0)) open.push({ day: key, kind: 'in', label: label + ' · lunch IN past ' + state.inBy });
+      }
+      d += 1;
+      if (d > new Date(Date.UTC(y, m, 0)).getUTCDate()) { d = 1; m += 1; if (m > 12) { m = 1; y += 1; } }
+    }
+    return open;
+  }
+  lunchView(state, now) {
+    const ist = this.istParts(now || Date.now());
+    const days = {};
+    Object.keys(state.days || {}).forEach((key) => {
+      const row = state.days[key] || {};
+      days[key] = { out: row.out > 0 ? row.out : 0, in: row.in > 0 ? row.in : 0 };
+    });
+    return {
+      ok: true,
+      outBy: state.outBy,
+      inBy: state.inBy,
+      since: state.since,
+      today: ist.key,
+      now: now || Date.now(),
+      days
+    };
+  }
+  async checkLunch(patch) {
+    if (this._lunchRun) {
+      try { await this._lunchRun; } catch (e) {}
+      if (!patch) return this.lunchView(this.lunchState(), Date.now());
+    }
+    const run = this._checkLunch(patch);
+    this._lunchRun = run;
+    try { return await run; }
+    finally { if (this._lunchRun === run) this._lunchRun = null; }
+  }
+  async _checkLunch(patch) {
+    const state = this.lunchState();
+    const today = this.istParts().key;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(state.since)) state.since = today;
+    if (patch && patch.outBy != null) state.outBy = this.lunchClock(patch.outBy, state.outBy);
+    if (patch && patch.inBy != null) state.inBy = this.lunchClock(patch.inBy, state.inBy);
+    if (patch && patch.mark) {
+      const day = String(patch.mark.day || '');
+      const kind = patch.mark.kind === 'in' ? 'in' : (patch.mark.kind === 'out' ? 'out' : '');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day) && kind && day >= state.since && day <= today) {
+        const wd = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)))).getUTCDay();
+        if (wd !== 0 && wd !== 6) {
+          if (!state.days[day] || typeof state.days[day] !== 'object') state.days[day] = {};
+          if (!(state.days[day][kind] > 0)) state.days[day][kind] = Date.now();
+        }
+      }
+    }
+    const now = Date.now();
+    const open = this.lunchMisses(state, now);
+    const ist = this.istParts(now);
+    const quiet = ist.mins < 8 * 60 || ist.mins >= 21 * 60 + 30;
+    if (open.length && !quiet && now - state.lastNag >= 10 * 60 * 1000) {
+      const token = this.telegramToken();
+      const chat = this.telegramChatId();
+      if (token && chat) {
+        const lines = open.slice(0, 8).map((row) => row.label);
+        const more = open.length > 8 ? '\n+' + (open.length - 8) + ' more' : '';
+        try {
+          await sendTelegram(token, chat, '🟡 LUNCH still open\n' + lines.join('\n') + more + '\nTap Overview to close. Repeats every 10 min.');
+          state.lastNag = now;
+        } catch (e) {}
+      }
+    }
+    if (!open.length) state.lastNag = 0;
+    this.saveLunch(state);
+    return this.lunchView(state, now);
+  }
+
   memeList() {
     return [{ id: 'CATE', name: 'CATE', ca: 'Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump' }];
   }
