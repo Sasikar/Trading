@@ -208,4 +208,32 @@
   cursor = { y: boot.y, m: boot.m };
   load();
   setInterval(load, 60000);
+
+  function show(on) {
+    var panel = document.getElementById('punch-panel');
+    if (!panel) return;
+    if (!on) { panel.style.display = 'none'; panel.classList.remove('on'); return; }
+    document.querySelectorAll('.trend-panel').forEach(function (el) {
+      if (el.id === 'punch-panel') return;
+      el.style.display = 'none';
+      el.classList.remove('on');
+    });
+    ['tf-panels', 'memegate-panel', 'coin-panel', 'antifomo-panel', 'signal-panel'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.style.display = 'none';
+      el.classList.add('hidden');
+    });
+    panel.style.display = 'block';
+    panel.classList.add('on');
+    paint();
+    if (panel.scrollIntoView) panel.scrollIntoView({ block: 'start' });
+  }
+  window.showPunch = show;
+  var tabs = document.getElementById('tf-tabs');
+  if (tabs) tabs.addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest && ev.target.closest('[data-tf]');
+    if (!b || b.getAttribute('data-tf') === 'punch') return;
+    show(false);
+  }, true);
 })();

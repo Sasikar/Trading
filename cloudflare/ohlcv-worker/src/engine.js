@@ -5740,7 +5740,7 @@ export class Engine {
         const lines = open.slice(0, 8).map((row) => row.label);
         const more = open.length > 8 ? '\n+' + (open.length - 8) + ' more' : '';
         try {
-          await sendTelegram(token, chat, '🟡 PUNCH still open\n' + lines.join('\n') + more + '\nTap Overview to close. Repeats every 10 min.');
+          await sendTelegram(token, chat, '🟡 PUNCH still open\n' + lines.join('\n') + more + '\nOpen the Punch tab to close. Repeats every 10 min.');
           state.lastNag = now;
         } catch (e) {}
       }
