@@ -1,1 +1,1 @@
-PLACEHOLDER
+@/home/workdir/artifacts/engine.js
